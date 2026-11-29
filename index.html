@@ -3,13 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>測試頁面</title>
+    <meta
+      name="description"
+      content="玩一場輕鬆的飛行小遊戲，閃過障礙物，挑戰最高分！"
+    />
+    <title>小鳥飛越｜測試遊戲</title>
     <style>
       :root {
         color-scheme: light;
         font-family:
           Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
           "Segoe UI", sans-serif;
+        color: #17324d;
+        background: #eaf5fb;
       }
 
       * {
@@ -18,38 +24,412 @@
 
       body {
         min-height: 100vh;
+        min-height: 100svh;
         margin: 0;
         display: grid;
         place-items: center;
-        background: #f4f7fb;
+        padding: 24px 16px;
+        background:
+          radial-gradient(ellipse at 50% 0%, #fff 0%, transparent 52%),
+          #eaf5fb;
       }
 
-      .label {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.65rem 1rem;
-        border: 1px solid #2563eb;
+      .game {
+        width: min(100%, 430px);
+        text-align: center;
+      }
+
+      h1 {
+        margin: 0;
+        color: #17324d;
+        font-size: clamp(1.7rem, 7vw, 2.25rem);
+        letter-spacing: 0.03em;
+      }
+
+      .subtitle {
+        margin: 8px 0 18px;
+        color: #54718b;
+        font-size: 0.95rem;
+      }
+
+      .game-frame {
+        overflow: hidden;
+        border: 5px solid #fff;
+        border-radius: 24px;
+        background: #b8e9f4;
+        box-shadow: 0 18px 50px rgb(34 91 117 / 16%);
+      }
+
+      canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 2 / 3;
+        touch-action: manipulation;
+      }
+
+      .play-button {
+        min-width: 190px;
+        margin-top: 18px;
+        padding: 13px 24px;
+        border: 0;
         border-radius: 999px;
-        background: #dbeafe;
-        color: #1d4ed8;
+        background: #176f78;
+        color: #fff;
+        font: inherit;
         font-size: 1rem;
         font-weight: 800;
-        letter-spacing: 0.08em;
-        line-height: 1;
-        box-shadow: 0 8px 24px rgb(37 99 235 / 15%);
+        cursor: pointer;
+        box-shadow: 0 6px 0 #10535b;
+        transition:
+          transform 120ms ease,
+          box-shadow 120ms ease,
+          background 120ms ease;
       }
 
-      .label::before {
-        content: "";
-        width: 0.55rem;
-        height: 0.55rem;
-        border-radius: 50%;
-        background: #2563eb;
+      .play-button:hover {
+        background: #125f67;
+      }
+
+      .play-button:active {
+        transform: translateY(4px);
+        box-shadow: 0 2px 0 #10535b;
+      }
+
+      .play-button:focus-visible {
+        outline: 3px solid #f3a83b;
+        outline-offset: 4px;
+      }
+
+      .help {
+        margin: 14px 0 0;
+        color: #54718b;
+        font-size: 0.88rem;
       }
     </style>
   </head>
   <body>
-    <span class="label" role="status">測試</span>
+    <main class="game">
+      <h1>小鳥飛越</h1>
+      <p class="subtitle">抓準時機，飛過一道道彩色風門！</p>
+      <div class="game-frame">
+        <canvas
+          id="game"
+          width="400"
+          height="600"
+          role="img"
+          aria-label="小鳥飛越遊戲。按空白鍵、向上鍵或點擊畫面讓小鳥飛起來。"
+        ></canvas>
+      </div>
+      <button class="play-button" id="play" type="button">開始遊戲</button>
+      <p class="help">按空白鍵、向上鍵，或點擊遊戲畫面來飛行</p>
+      <p class="help" id="game-status" aria-live="polite">準備好了嗎？</p>
+    </main>
+    <script>
+      const canvas = document.querySelector("#game");
+      const ctx = canvas.getContext("2d");
+      const playButton = document.querySelector("#play");
+      const gameStatus = document.querySelector("#game-status");
+      const width = canvas.width;
+      const height = canvas.height;
+      const groundY = 548;
+      const birdX = 112;
+      const birdRadius = 15;
+      const gateWidth = 66;
+      const gateGap = 178;
+
+      let state = "ready";
+      let birdY = 275;
+      let birdVelocity = 0;
+      let score = 0;
+      let bestScore = 0;
+      let gates = [];
+      let spawnTimer = 0;
+      let previousTime = 0;
+
+      const clouds = [
+        { x: 54, y: 112, scale: 0.8, speed: 0.18 },
+        { x: 295, y: 170, scale: 1.05, speed: 0.12 },
+        { x: 190, y: 72, scale: 0.6, speed: 0.22 },
+      ];
+
+      function setGameState(nextState) {
+        state = nextState;
+        if (state === "ready") {
+          playButton.textContent = "開始遊戲";
+          gameStatus.textContent = "準備好了嗎？";
+        } else if (state === "running") {
+          playButton.textContent = "重新開始";
+          gameStatus.textContent = "加油，飛過風門！";
+        } else {
+          playButton.textContent = "再玩一次";
+          gameStatus.textContent = `遊戲結束！這次得了 ${score} 分。`;
+        }
+      }
+
+      function startGame() {
+        birdY = 275;
+        birdVelocity = -6.2;
+        score = 0;
+        gates = [];
+        spawnTimer = 0;
+        setGameState("running");
+      }
+
+      function flap() {
+        if (state !== "running") {
+          startGame();
+        } else {
+          birdVelocity = -6.2;
+        }
+      }
+
+      function endGame() {
+        if (state !== "running") return;
+        bestScore = Math.max(bestScore, score);
+        setGameState("over");
+      }
+
+      function roundRect(x, y, w, h, radius) {
+        const r = Math.min(radius, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+      }
+
+      function drawCloud(x, y, scale) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = "rgb(255 255 255 / 78%)";
+        ctx.beginPath();
+        ctx.arc(0, 10, 18, 0, Math.PI * 2);
+        ctx.arc(21, 0, 24, 0, Math.PI * 2);
+        ctx.arc(47, 11, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawBackground(time) {
+        const sky = ctx.createLinearGradient(0, 0, 0, groundY);
+        sky.addColorStop(0, "#91d9ed");
+        sky.addColorStop(1, "#e5f8ee");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, width, groundY);
+
+        ctx.fillStyle = "#fff1bd";
+        ctx.beginPath();
+        ctx.arc(322, 92, 30, 0, Math.PI * 2);
+        ctx.fill();
+
+        for (const cloud of clouds) {
+          const x = ((cloud.x - time * cloud.speed) % (width + 100) + width + 100) % (width + 100) - 50;
+          drawCloud(x, cloud.y, cloud.scale);
+        }
+
+        ctx.fillStyle = "#b8e6d3";
+        ctx.beginPath();
+        ctx.moveTo(0, 470);
+        ctx.quadraticCurveTo(95, 393, 190, 466);
+        ctx.quadraticCurveTo(292, 386, 400, 460);
+        ctx.lineTo(400, groundY);
+        ctx.lineTo(0, groundY);
+        ctx.fill();
+
+        ctx.fillStyle = "#93d1b4";
+        ctx.beginPath();
+        ctx.moveTo(0, 505);
+        ctx.quadraticCurveTo(105, 432, 210, 505);
+        ctx.quadraticCurveTo(314, 435, 400, 500);
+        ctx.lineTo(400, groundY);
+        ctx.lineTo(0, groundY);
+        ctx.fill();
+      }
+
+      function drawGround(time) {
+        ctx.fillStyle = "#5ba66d";
+        ctx.fillRect(0, groundY, width, height - groundY);
+        ctx.fillStyle = "#8bcf78";
+        ctx.fillRect(0, groundY, width, 11);
+
+        ctx.fillStyle = "rgb(255 255 255 / 38%)";
+        const offset = (time * 0.08) % 28;
+        for (let x = -28 + offset; x < width; x += 28) {
+          ctx.beginPath();
+          ctx.moveTo(x, groundY + 20);
+          ctx.lineTo(x + 13, groundY + 20);
+          ctx.lineTo(x + 3, groundY + 27);
+          ctx.lineTo(x - 10, groundY + 27);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      function drawGate(gate) {
+        const gapTop = gate.center - gateGap / 2;
+        const gapBottom = gate.center + gateGap / 2;
+        const gradient = ctx.createLinearGradient(gate.x, 0, gate.x + gateWidth, 0);
+        gradient.addColorStop(0, "#238d83");
+        gradient.addColorStop(0.5, "#4eb99a");
+        gradient.addColorStop(1, "#238d83");
+        ctx.fillStyle = gradient;
+
+        roundRect(gate.x, -18, gateWidth, gapTop + 18, 13);
+        ctx.fill();
+        roundRect(gate.x, gapBottom, gateWidth, groundY - gapBottom + 18, 13);
+        ctx.fill();
+
+        ctx.fillStyle = "#f3bb57";
+        roundRect(gate.x - 5, gapTop - 15, gateWidth + 10, 15, 7);
+        ctx.fill();
+        roundRect(gate.x - 5, gapBottom, gateWidth + 10, 15, 7);
+        ctx.fill();
+
+        ctx.fillStyle = "rgb(255 255 255 / 22%)";
+        ctx.fillRect(gate.x + 12, 0, 5, Math.max(0, gapTop - 20));
+        ctx.fillRect(gate.x + 12, gapBottom + 20, 5, Math.max(0, groundY - gapBottom - 20));
+      }
+
+      function drawBird() {
+        ctx.save();
+        ctx.translate(birdX, birdY);
+        ctx.rotate(Math.max(-0.45, Math.min(0.55, birdVelocity * 0.055)));
+
+        ctx.fillStyle = "#f2a83b";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, birdRadius + 2, birdRadius, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#ffd06a";
+        ctx.beginPath();
+        ctx.ellipse(-4, 5, 9, 6, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#e97745";
+        ctx.beginPath();
+        ctx.moveTo(13, -2);
+        ctx.lineTo(25, 2);
+        ctx.lineTo(13, 6);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.arc(6, -7, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#243b53";
+        ctx.beginPath();
+        ctx.arc(8, -7, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawScore() {
+        ctx.fillStyle = "rgb(255 255 255 / 82%)";
+        roundRect(15, 15, 112, 45, 16);
+        ctx.fill();
+        ctx.fillStyle = "#17324d";
+        ctx.font = "800 20px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`得分 ${score}`, 29, 38);
+      }
+
+      function drawOverlay() {
+        if (state === "running") return;
+        ctx.fillStyle = "rgb(23 50 77 / 35%)";
+        ctx.fillRect(0, 0, width, height);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#fff";
+        ctx.font = "800 34px system-ui, sans-serif";
+        ctx.fillText(state === "ready" ? "準備起飛！" : "再試一次！", width / 2, 245);
+        ctx.font = "600 17px system-ui, sans-serif";
+        const message =
+          state === "ready"
+            ? "點擊、按空白鍵或向上鍵開始"
+            : `得分 ${score}　最高 ${bestScore}`;
+        ctx.fillText(message, width / 2, 288);
+      }
+
+      function update(delta) {
+        birdVelocity += 0.34 * delta;
+        birdY += birdVelocity * delta;
+        spawnTimer += delta;
+
+        if (spawnTimer >= 92) {
+          spawnTimer = 0;
+          gates.push({
+            x: width + 12,
+            center: 145 + Math.random() * 260,
+            passed: false,
+          });
+        }
+
+        for (const gate of gates) {
+          gate.x -= 2.7 * delta;
+
+          const gapTop = gate.center - gateGap / 2;
+          const gapBottom = gate.center + gateGap / 2;
+          const overlapsBird =
+            birdX + birdRadius > gate.x && birdX - birdRadius < gate.x + gateWidth;
+
+          if (
+            overlapsBird &&
+            (birdY - birdRadius < gapTop || birdY + birdRadius > gapBottom)
+          ) {
+            endGame();
+          }
+
+          if (!gate.passed && gate.x + gateWidth < birdX) {
+            gate.passed = true;
+            score += 1;
+            bestScore = Math.max(bestScore, score);
+          }
+        }
+
+        gates = gates.filter((gate) => gate.x + gateWidth > -10);
+
+        if (birdY - birdRadius < 0 || birdY + birdRadius > groundY) {
+          endGame();
+        }
+      }
+
+      function draw(time) {
+        drawBackground(time);
+        for (const gate of gates) drawGate(gate);
+        drawGround(time);
+        drawBird();
+        drawScore();
+        drawOverlay();
+      }
+
+      function frame(time) {
+        const delta = previousTime
+          ? Math.min((time - previousTime) / (1000 / 60), 2)
+          : 1;
+        previousTime = time;
+        if (state === "running") update(delta);
+        draw(time);
+        requestAnimationFrame(frame);
+      }
+
+      playButton.addEventListener("click", startGame);
+      canvas.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        flap();
+      });
+      window.addEventListener("keydown", (event) => {
+        if (event.code === "Space" || event.code === "ArrowUp") {
+          event.preventDefault();
+          flap();
+        }
+      });
+
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = width * pixelRatio;
+      canvas.height = height * pixelRatio;
+      ctx.scale(pixelRatio, pixelRatio);
+      requestAnimationFrame(frame);
+    </script>
   </body>
 </html>
